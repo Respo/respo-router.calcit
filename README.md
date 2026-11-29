@@ -5,7 +5,11 @@
 
 Demo http://repo.respo-mvc.org/respo-router.calcit .
 
-### 0.12.20 候选 / Calcit 0.51.0
+### 0.12.21 候选 / Calcit 0.52.0
+
+配对正式 Respo 0.20.2、JS-FFI 0.2.27、Calcit 和 `@calcit/procs` 0.52.0；升级时重新安装依赖并生成 JS。路由格式与开放类型边界保持。
+
+### 0.12.20 / Calcit 0.51.0
 
 配对正式 Respo 0.20.2、JS-FFI 0.2.27、Calcit 和 `@calcit/procs` 0.51.0；升级时重新安装依赖并生成 JS。路由格式保持，异构路由枚举读取仍保留开放类型边界。
 
