@@ -1,4 +1,4 @@
 
-{} (:calcit-version |0.52.0)
-  :version |0.12.22
-  :dependencies $ {} (|Respo/respo.calcit |0.20.4)
+{} (:calcit-version |0.53.0)
+  :version |0.12.23
+  :dependencies $ {} (|Respo/respo.calcit |0.20.5)
