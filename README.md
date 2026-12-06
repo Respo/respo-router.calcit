@@ -5,7 +5,11 @@
 
 Demo http://repo.respo-mvc.org/respo-router.calcit .
 
-### 0.12.27 候选 / Calcit 0.60.1
+### 0.12.28 候选 / Calcit 0.61.0
+
+对齐正式 Respo 0.20.9、Calcit 和 `@calcit/procs` 0.61.0；升级时统一依赖并重新生成 JS。路由格式和开放边界保持，正式 tag 发布前为候选。
+
+### 0.12.27 / Calcit 0.60.1
 
 对齐正式 Respo 0.20.9、Calcit 和 `@calcit/procs` 0.60.1；升级时统一依赖并重新生成 JS。路由格式和开放边界保持，正式 tag 发布前为候选。
 
