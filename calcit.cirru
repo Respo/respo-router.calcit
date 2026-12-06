@@ -178,7 +178,7 @@
         'render-url! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn render-url! (router rules router-mode)
             assert "|last argument is router-mode" $ includes? (#{} :history :hash) router-mode
-            if (exists? js/location)
+            if (calcit.js/exists? js/location)
               if
                 match @*cached-router
                   (:none) true
@@ -196,7 +196,7 @@
                           ; println "|force set path to:" new-hash
                           reset! *ignored? true
                           ; echo |new: new-hash
-                          set! js/location.hash new-hash
+                          calcit.js/set! js/location.hash new-hash
                           js/setTimeout $ fn () (reset! *ignored? false) (; println "|ignore end")
                     :history $ let
                         old-address $ str js/location.pathname js/location.search
@@ -210,7 +210,7 @@
         'render-url-typed! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn render-url-typed! (router rules router-mode)
             assert "|last argument is router-mode" $ includes? (#{} :history :hash) router-mode
-            when (exists? js/location)
+            when (calcit.js/exists? js/location)
               let
                   target $ respo-router.format/router->string-typed router rules
                   base $ js-ffi.browser/location-href
@@ -221,7 +221,7 @@
                       target-hash $ target-url :hash
                       old-router $ respo-router.parser/parse-address-typed (strip-sharp current-hash) rules
                       target-router $ respo-router.parser/parse-address-typed (strip-sharp target-hash) rules
-                    when (not= old-router target-router) (reset! *cached-router None) (reset! *ignored? true) (set! js/location.hash target-hash)
+                    when (not= old-router target-router) (reset! *cached-router None) (reset! *ignored? true) (calcit.js/set! js/location.hash target-hash)
                       js/setTimeout $ fn () $ reset! *ignored? false
                   :history $ let
                       old-address $ str js/location.pathname js/location.search
@@ -568,7 +568,7 @@
           :examples $ []
           :schema $ quote $ Fn (-> schema/Store) (:features :js-ffi)
         'main! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn main! () (load-console-formatter!) (render-app!) (listen! router-rules dispatch! router-mode) (render-router!)
+          :code $ quote $ defn main! () (calcit.js/load-console-formatter!) (render-app!) (listen! router-rules dispatch! router-mode) (render-router!)
             add-watch! *store :changes $ fn (store prev) (render-app!)
             add-watch! *store :router-changes $ fn (store prev) (render-router!)
             println "|app started!"
