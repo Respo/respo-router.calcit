@@ -941,18 +941,19 @@
         'path-segments $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn path-segments (value)
             match
-              try-decode-map-as value $ List Dynamic
-              (:err _) (raise "|[respo-router/path-segments] expected List")
-              (:ok items)
-                items.map $ fn (segment)
-                  match (try-decode-map-as segment 'String)
-                    (:ok text) text
-                    (:err _)
-                      raise "|[respo-router/path-segments] expected String segment"
+              try-decode-map-as value $ List String
+              (:ok items) items
+              (:err _)
+                match
+                  try-decode-map-as value $ List Dynamic
+                  (:ok _)
+                    raise "|[respo-router/path-segments] expected String segment"
+                  (:err _) (raise "|[respo-router/path-segments] expected List")
           :examples $ []
           :schema $ quote $ Fn Input
             -> $ List String
             :generics Input
+            :open :decode
           :tests $ []
             %{} 'TestEntry (:name |valid-empty)
               :code $ quote $ assert= ([])
