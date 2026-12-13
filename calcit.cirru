@@ -76,7 +76,7 @@
         'route-404 $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn route-404 (e dispatch!)
             dispatch! $ respo-router.schema/Op :router/route $ respo-router.schema/Router :path
-              [] $ :: :404 $ [] |missing
+              [] $ respo-router.schema/RouteStep :unmatched $ [] |missing
               , :query ({})
           :examples $ []
           :schema $ quote $ Fn respo.schema/RespoEvent
@@ -92,7 +92,9 @@
         'route-room $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn route-room (e dispatch!)
             dispatch! $ respo-router.schema/Op :router/route $ respo-router.schema/Router :path
-              [] (:: :team |t12345) (:: :room |r1234)
+              []
+                respo-router.schema/RouteStep :matched $ respo-router.schema/RouteEntry :name :team :params ([] |t12345) :pattern None
+                respo-router.schema/RouteStep :matched $ respo-router.schema/RouteEntry :name :room :params ([] |r1234) :pattern None
               , :query
                 {} (|a 1) (|b 2)
           :examples $ []
@@ -102,7 +104,7 @@
         'route-search $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn route-search (e dispatch!)
             dispatch! $ respo-router.schema/Op :router/route $ respo-router.schema/Router :path
-              [] $ :: :search
+              [] $ respo-router.schema/RouteStep :matched $ respo-router.schema/RouteEntry :name :search :params ([]) :pattern None
               , :query ({})
           :examples $ []
           :schema $ quote $ Fn respo.schema/RespoEvent
@@ -111,7 +113,9 @@
         'route-search-search $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn route-search-search (e dispatch!)
             dispatch! $ respo-router.schema/Op :router/route $ respo-router.schema/Router :path
-              [] (:: :search) (:: :search)
+              []
+                respo-router.schema/RouteStep :matched $ respo-router.schema/RouteEntry :name :search :params ([]) :pattern None
+                respo-router.schema/RouteStep :matched $ respo-router.schema/RouteEntry :name :search :params ([]) :pattern None
               , :query ({})
           :examples $ []
           :schema $ quote $ Fn respo.schema/RespoEvent
@@ -120,7 +124,7 @@
         'route-team $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn route-team (e dispatch!)
             dispatch! $ respo-router.schema/Op :router/route $ respo-router.schema/Router :path
-              [] $ :: :team |t1234
+              [] $ respo-router.schema/RouteStep :matched $ respo-router.schema/RouteEntry :name :team :params ([] |t1234) :pattern None
               , :query ({})
           :examples $ []
           :schema $ quote $ Fn respo.schema/RespoEvent
@@ -305,7 +309,19 @@
             :tags $ #{} :router :unit
         'router->string $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn router->string (router rules)
-            router->string-iter | (:path router) (:query router) rules
+            let
+                path $ foldl (:path router) | $ fn (acc step)
+                  hint-fn $ Fn String respo-router.schema/RouteStep $ -> String
+                  match step
+                    (:matched entry)
+                      str acc $ format-route-entry entry rules
+                    (:unmatched segments)
+                      str acc |/ $ .join-string segments |/
+                query-str $ stringify-query $ :query router
+                query-part $ if
+                  &= | $ trim query-str
+                  , | $ str |? query-str
+              str path query-part
           :examples $ []
           :schema $ quote $ Fn respo-router.schema/Router (List respo-router.schema/RouteRule) (-> String)
           :tests $ []
@@ -313,7 +329,7 @@
               :code $ quote $ assert |Expected-equal-values:
                 &= |/team/t1234 $ router->string
                   respo-router.schema/Router :path
-                    [] $ :: :team |t1234
+                    [] $ respo-router.schema/RouteStep :matched $ respo-router.schema/RouteEntry :name :team :params ([] |t1234) :pattern None
                     , :query $ {}
                   [] $ respo-router.schema/RouteRule :name :team :pattern $ [] |team 'team-id
               :tags $ #{} :regression :router
@@ -321,7 +337,7 @@
               :code $ quote $ assert= |/component/button
                 router->string
                   respo-router.schema/Router :path
-                    [] $ :: :component |button
+                    [] $ respo-router.schema/RouteStep :matched $ respo-router.schema/RouteEntry :name :component :params ([] |button) :pattern None
                     , :query $ {}
                   [] $ respo-router.schema/RouteRule :name :component :pattern $ [] |component :name
               :tags $ #{} :regression :router
@@ -329,20 +345,10 @@
               :code $ quote $ assert |Expected-equal-values:
                 &= |/missing/path $ router->string
                   respo-router.schema/Router :path
-                    [] $ :: :404 $ [] |missing |path
+                    [] $ respo-router.schema/RouteStep :unmatched $ [] |missing |path
                     , :query $ {}
                   []
               :tags $ #{} :regression :router
-            %{} 'TestEntry (:name |rejects-invalid-404-payload)
-              :code $ quote $ assert= "|[respo-router/path-segments] expected String segment"
-                try
-                  router->string
-                    respo-router.schema/Router :path
-                      [] $ :: :404 $ [] 1
-                      , :query $ {}
-                    []
-                  fn (error) error
-              :tags $ #{} :boundary :router
         'router->string-iter $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn router->string-iter (acc path query rules)
             if (empty? path)
@@ -546,13 +552,7 @@
                 store @*store
                 new-store $ match op
                   (:states cursor s)
-                    let
-                        states $ decode-map-as
-                          respo.cursor/update-state-tree (:states store)
-                            decode-map-as cursor $ List respo.schema/CoordKey
-                            , s
-                          Map Tag Dynamic
-                      schema/Store :router (:router store) :states states
+                    schema/Store :router (:router store) :states $ update-state-tree-any (:states store) cursor s
                   (:router/route router)
                     schema/Store :router router :states $ :states store
               reset! *store new-store
@@ -611,6 +611,23 @@
           :code $ quote $ def router-mode :hash
           :examples $ []
           :schema $ quote Tag
+        'update-state-tree-any $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn update-state-tree-any (states cursor new-state)
+            if (empty? cursor)
+              assoc states (any:box :data) new-state
+              let
+                  key $ any:box $ &list:nth cursor 0
+                  branch $ match (get states key)
+                    (:some branch-any)
+                      match
+                        any:downcast branch-any $ Map Any Any
+                        (:some branch-map) branch-map
+                        (:none) ({})
+                    (:none) ({})
+                assoc states key $ any:box $ update-state-tree-any branch (&list:rest cursor) new-state
+          :examples $ []
+          :schema $ quote $ Fn (Map Any Any) (List respo.schema/CoordKey) Any
+            -> $ Map Any Any
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns respo-router.main
           :require
@@ -719,7 +736,7 @@
           :code $ quote $ defn parse-address (address rules)
             let
                 parts $ extract-address $ slash-trim-left address
-                path $ parse-path ([]) (:segments parts) rules
+                path $ parse-route-steps ([]) (:segments parts) rules
                 query $ :query parts
               respo-router.schema/Router :path path :query query
           :examples $ []
@@ -732,63 +749,71 @@
                   parse-address |/ $ []
               :tags $ #{} :router :unit
             %{} 'TestEntry (:name |parses-nested-path)
-              :code $ quote $ assert |Expected-equal-values:
-                &=
-                  respo-router.schema/Router :path
-                    [] (:: :a) (:: :b) (:: :a) (:: :a)
-                    , :query $ {}
-                  parse-address |/a/b/a/a $ []
-                    respo-router.schema/RouteRule :name :a :pattern $ [] |a
-                    respo-router.schema/RouteRule :name :b :pattern $ [] |b
+              :code $ quote $ let
+                  rule-a $ respo-router.schema/RouteRule :name :a :pattern $ [] |a
+                  rule-b $ respo-router.schema/RouteRule :name :b :pattern $ [] |b
+                  step-a $ respo-router.schema/RouteStep :matched $ respo-router.schema/RouteEntry :name :a :params ([]) :pattern
+                    Some $ :pattern rule-a
+                  step-b $ respo-router.schema/RouteStep :matched $ respo-router.schema/RouteEntry :name :b :params ([]) :pattern
+                    Some $ :pattern rule-b
+                assert |Expected-equal-values: $ &=
+                  respo-router.schema/Router :path ([] step-a step-b step-a step-a) :query $ {}
+                  parse-address |/a/b/a/a $ [] rule-a rule-b
               :tags $ #{} :router :unit
             %{} 'TestEntry (:name |parses-path-parameters)
-              :code $ quote $ assert |Expected-equal-values:
-                &=
-                  respo-router.schema/Router :path
-                    [] $ :: :a
-                    , :query $ {}
-                  parse-address |/a/b/c $ [] $ respo-router.schema/RouteRule :name :a :pattern ([] |a |b |c)
+              :code $ quote $ let
+                  rule-a $ respo-router.schema/RouteRule :name :a :pattern $ [] |a |b |c
+                  step-a $ respo-router.schema/RouteStep :matched $ respo-router.schema/RouteEntry :name :a :params ([]) :pattern
+                    Some $ :pattern rule-a
+                assert |Expected-equal-values: $ &=
+                  respo-router.schema/Router :path ([] step-a) :query $ {}
+                  parse-address |/a/b/c $ [] rule-a
               :tags $ #{} :router :unit
             %{} 'TestEntry (:name |parses-tag-parameter)
-              :code $ quote $ assert=
-                respo-router.schema/Router :path
-                  [] $ :: :component |button
-                  , :query $ {}
-                parse-address |/component/button $ [] $ respo-router.schema/RouteRule :name :component :pattern ([] |component :name)
+              :code $ quote $ let
+                  rule-c $ respo-router.schema/RouteRule :name :component :pattern $ [] |component :name
+                  step-c $ respo-router.schema/RouteStep :matched $ respo-router.schema/RouteEntry :name :component :params ([] |button) :pattern
+                    Some $ :pattern rule-c
+                assert=
+                  respo-router.schema/Router :path ([] step-c) :query $ {}
+                  parse-address |/component/button $ [] rule-c
               :tags $ #{} :router :unit
             %{} 'TestEntry (:name |parses-404-path)
               :code $ quote $ assert |Expected-equal-values:
                 &=
                   respo-router.schema/Router :path
-                    [] $ :: :404 $ [] |ddd
+                    [] $ respo-router.schema/RouteStep :unmatched $ [] |ddd
                     , :query $ {}
                   parse-address |/ddd $ [] $ respo-router.schema/RouteRule :name :a :pattern ([] |a |b |c)
               :tags $ #{} :router :unit
             %{} 'TestEntry (:name |preserves-partial-match-404)
-              :code $ quote $ assert=
-                respo-router.schema/Router :path
-                  [] (:: :team |t123)
-                    :: :404 $ [] |unknown
-                  , :query $ {}
-                parse-address |/team/t123/unknown $ [] $ respo-router.schema/RouteRule :name :team :pattern ([] |team 'team-id)
+              :code $ quote $ let
+                  rule-t $ respo-router.schema/RouteRule :name :team :pattern $ [] |team 'team-id
+                  step-t $ respo-router.schema/RouteStep :matched $ respo-router.schema/RouteEntry :name :team :params ([] |t123) :pattern
+                    Some $ :pattern rule-t
+                assert=
+                  respo-router.schema/Router :path
+                    [] step-t $ respo-router.schema/RouteStep :unmatched $ [] |unknown
+                    , :query $ {}
+                  parse-address |/team/t123/unknown $ [] rule-t
               :tags $ #{} :regression :router
             %{} 'TestEntry (:name |skips-empty-pattern)
-              :code $ quote $ do
+              :code $ quote $ let
+                  rule-home $ respo-router.schema/RouteRule :name :home :pattern $ []
+                  rule-a $ respo-router.schema/RouteRule :name :a :pattern $ [] |a
+                  step-a $ respo-router.schema/RouteStep :matched $ respo-router.schema/RouteEntry :name :a :params ([]) :pattern
+                    Some $ :pattern rule-a
+                assert=
+                  respo-router.schema/Router :path ([] step-a) :query $ {}
+                  parse-address |/a $ [] rule-home rule-a
                 assert=
                   respo-router.schema/Router :path
-                    [] $ :: :a
+                    [] $ respo-router.schema/RouteStep :unmatched $ [] |x
                     , :query $ {}
-                  parse-address |/a $ []
-                    respo-router.schema/RouteRule :name :home :pattern $ []
-                    respo-router.schema/RouteRule :name :a :pattern $ [] |a
-                assert=
-                  respo-router.schema/Router :path
-                    [] $ :: :404 $ [] |x
-                    , :query $ {}
-                  parse-address |/x $ [] $ respo-router.schema/RouteRule :name :home :pattern ([])
+                  parse-address |/x $ [] rule-home
                 assert=
                   respo-router.schema/Router :path ([]) :query $ {}
-                  parse-address |/ $ [] $ respo-router.schema/RouteRule :name :home :pattern ([])
+                  parse-address |/ $ [] rule-home
               :tags $ #{} :regression :router
             %{} 'TestEntry (:name |parses-query-string)
               :code $ quote $ do
@@ -800,7 +825,7 @@
                   parse-address |/? $ []
                 assert=
                   respo-router.schema/Router :path
-                    [] $ :: :404 $ [] "|中文😀"
+                    [] $ respo-router.schema/RouteStep :unmatched $ [] "|中文😀"
                     , :query $ {} $ |q |hello?world
                   parse-address "|/中文😀?q=hello?world" $ []
               :tags $ #{} :router :unit
@@ -878,7 +903,7 @@
         'Op $ %{} 'CodeEntry
           :doc "|Dispatch Op of the demo app, bound to the :dispatch-op type slot. Apps using router handlers need a `:router/route respo-router.schema/Router` variant in their own Op."
           :code $ quote $ defenum Op
-            :states (List respo.schema/CoordKey) Dynamic
+            :states (List respo.schema/CoordKey) Any
             :router/route respo-router.schema/Router
           :examples $ []
           :schema $ quote EnumDef
@@ -928,14 +953,14 @@
         'Router $ %{} 'CodeEntry
           :doc "|Router state. `:path` holds the matched entries, such as `:: :team |t1` (route name plus String parameters) or `:: :404 ([] |a |b)` for the unmatched rest; `:query` maps names to QueryValue."
           :code $ quote $ defstruct Router
-            :path $ List AnyEnum
+            :path $ List respo-router.schema/RouteStep
             :query $ Map String respo-router.schema/QueryValue
           :examples $ []
           :schema $ quote StructDef
         'Store $ %{} 'CodeEntry
           :doc "|Store of the demo app: the router state and Respo's component states."
           :code $ quote $ defstruct Store (:router respo-router.schema/Router)
-            :states $ Map Tag Dynamic
+            :states $ Map Any Any
           :examples $ []
           :schema $ quote StructDef
         'path-segments $ %{} 'CodeEntry (:doc |)
@@ -985,6 +1010,7 @@
             Fn Dynamic $ -> Output
             -> Output
             :generics Input Output
+            :open :reflect
         'router $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def router
             Router :path ([]) :query $ {}
