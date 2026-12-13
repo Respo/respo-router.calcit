@@ -196,7 +196,7 @@
                       ; echo old-router router (not= old-router router) (= old-router router)
                       if (not= old-router router)
                         let
-                            new-hash $ str |# $ router->string-iter | (:path router) (:query router) rules
+                            new-hash $ str |# $ router->string router rules
                           ; println "|force set path to:" new-hash
                           reset! *ignored? true
                           ; echo |new: new-hash
@@ -205,7 +205,7 @@
                     :history $ let
                         old-address $ str js/location.pathname js/location.search
                         old-router $ parse-address old-address rules
-                        new-address $ router->string-iter | (:path router) (:query router) rules
+                        new-address $ router->string router rules
                       if (not= old-router router) (js-ffi.browser/history-push-state! new-address)
                     _ $ js/console.warn "|Unknown router-mode:" router-mode
             , &unit
@@ -373,7 +373,7 @@
                       piece $ format-route-entry entry rules
                     recur (str acc piece) (rest path) query rules
           :examples $ []
-          :schema $ quote $ Fn String (List AnyEnum) (Map String respo-router.schema/QueryValue) (List respo-router.schema/RouteRule) (-> String) (:open :reflect)
+          :schema $ quote $ Fn String (List AnyEnum) (Map String respo-router.schema/QueryValue) (List respo-router.schema/RouteRule) (-> String) (:open :decode)
         'router->string-typed $ %{} 'CodeEntry
           :doc "|Format a ParsedRouter directly. Retains the query after an unmatched tail and accepts any number of typed route parameters."
           :code $ quote $ defn router->string-typed (router rules)
@@ -476,11 +476,11 @@
           :examples $ []
           :schema $ quote $ Fn AnyEnum
             -> $ List String
-            :open :reflect
+            :open :decode
           :tests $ [] $ %{} 'TestEntry (:name |unwraps-guidepost-parameters)
             :code $ quote $ assert |Expected-equal-values:
               &= ([] |t1234)
-                tuple-params $ :: :team |t1234
+                tuple-params $ Some |t1234
             :tags $ #{} :regression :router
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns respo-router.format
@@ -514,9 +514,12 @@
                       strip-sharp $ js-ffi.contract/expect-string |location.hash js/location.hash
                       , rules
                   if (not @*ignored?)
-                    js/setTimeout
-                      fn () $ notify! path-info
-                      , 0
+                    do
+                      js/setTimeout
+                        fn () $ notify! path-info
+                        , 0
+                      , &unit
+                    , &unit
               :history $ js/window.addEventListener |popstate $ fn (event)
                 let
                     current-address $ str js/location.pathname js/location.search
@@ -588,8 +591,10 @@
                 add-watch! *store :changes $ fn (store prev) (render-app!)
                 add-watch! *store :router-changes $ fn (store prev) (render-router!)
                 render-app!
-                hud! |ok~ |Ok
-              hud! |error build-errors
+                (js-cast hud! (Fn String String (-> Unit)))
+                  , |ok~ |Ok
+              (js-cast hud! (Fn String JsObject (-> Unit)))
+                , |error build-errors
             , &unit
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
@@ -1001,16 +1006,22 @@
               :tags $ #{} :boundary :router
         'read-item $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn read-item (values index decode)
-            match (nth values index)
-              (:some item) (decode item)
-              (:none)
-                raise $ str-spaced |Missing |item |at |index index |in: values
+            if (= index 0)
+              decode $ &enum:nth values 0
+              let
+                  params $ &enum:params values
+                  payload-idx $ - index 1
+                if
+                  and (>= payload-idx 0)
+                    < payload-idx $ &list:count params
+                  decode $ &list:nth params payload-idx
+                  raise $ str-spaced |Missing |item |at |index index |in: values
           :examples $ []
-          :schema $ quote $ Fn Input Number
+          :schema $ quote $ Fn AnyEnum Number
             Fn Dynamic $ -> Output
             -> Output
-            :generics Input Output
-            :open :reflect
+            :generics Output
+            :open :decode
         'router $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def router
             Router :path ([]) :query $ {}

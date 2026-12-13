@@ -120,7 +120,8 @@ try {
   assert.equal(pushes, beforeNumeric, "equivalent typed render should preserve legacy cache");
   const pattern = core._$L_("team", tag("id"));
   const teamRules = core._$L_(make(schema.RouteRule, tag("name"), tag("team"), tag("pattern"), pattern));
-  const routeEntry = make(schema.RouteEntry, tag("name"), tag("team"), tag("params"), core._$L_("t1"), tag("pattern"), core.None);
+  const none = core.None ?? Object.freeze({ __enum: "calcit.core/Option", tag: "none", fields: [] });
+  const routeEntry = make(schema.RouteEntry, tag("name"), tag("team"), tag("params"), core._$L_("t1"), tag("pattern"), none);
   const step = core._PCT__$o__$o_(schema.RouteStep, tag("matched"), routeEntry);
   const manual = make(schema.ParsedRouter, tag("path"), core._$L_(step), tag("query"), core._$n__$M_());
   const beforeManual = pushes;
