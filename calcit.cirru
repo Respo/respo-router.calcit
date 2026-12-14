@@ -360,20 +360,41 @@
                 str acc query-part
               let
                   guidepost $ &list:nth path 0
-                  t-tag $ match
-                    respo-router.schema/read-item guidepost 0 $ fn (item) (try-decode-map-as item 'Tag)
-                    (:ok decoded) decoded
-                    (:err message) (raise message)
-                if (= :404 t-tag)
-                  str acc |/ $
-                    respo-router.schema/read-item guidepost 1 respo-router.schema/path-segments
-                    , .join-string |/
-                  let
-                      entry $ respo-router.schema/RouteEntry :name t-tag :params (tuple-params guidepost) :pattern None
-                      piece $ format-route-entry entry rules
-                    recur (str acc piece) (rest path) query rules
+                match guidepost
+                  (:404 remaining)
+                    str acc |/ $ .join-string remaining |/
+                  (:0 t-tag)
+                    let
+                        entry $ respo-router.schema/RouteEntry :name t-tag :params ([]) :pattern None
+                        piece $ format-route-entry entry rules
+                      recur (str acc piece) (rest path) query rules
+                  (:1 t-tag a)
+                    let
+                        entry $ respo-router.schema/RouteEntry :name t-tag :params ([] a) :pattern None
+                        piece $ format-route-entry entry rules
+                      recur (str acc piece) (rest path) query rules
+                  (:2 t-tag a b)
+                    let
+                        entry $ respo-router.schema/RouteEntry :name t-tag :params ([] a b) :pattern None
+                        piece $ format-route-entry entry rules
+                      recur (str acc piece) (rest path) query rules
+                  (:3 t-tag a b c)
+                    let
+                        entry $ respo-router.schema/RouteEntry :name t-tag :params ([] a b c) :pattern None
+                        piece $ format-route-entry entry rules
+                      recur (str acc piece) (rest path) query rules
+                  (:4 t-tag a b c d)
+                    let
+                        entry $ respo-router.schema/RouteEntry :name t-tag :params ([] a b c d) :pattern None
+                        piece $ format-route-entry entry rules
+                      recur (str acc piece) (rest path) query rules
+                  (:5 t-tag a b c d e)
+                    let
+                        entry $ respo-router.schema/RouteEntry :name t-tag :params ([] a b c d e) :pattern None
+                        piece $ format-route-entry entry rules
+                      recur (str acc piece) (rest path) query rules
           :examples $ []
-          :schema $ quote $ Fn String (List AnyEnum) (Map String respo-router.schema/QueryValue) (List respo-router.schema/RouteRule) (-> String) (:open :decode)
+          :schema $ quote $ Fn String (List respo-router.schema/RouteTuple) (Map String respo-router.schema/QueryValue) (List respo-router.schema/RouteRule) (-> String)
         'router->string-typed $ %{} 'CodeEntry
           :doc "|Format a ParsedRouter directly. Retains the query after an unmatched tail and accepts any number of typed route parameters."
           :code $ quote $ defn router->string-typed (router rules)
@@ -455,32 +476,22 @@
           :schema $ quote $ Fn String (-> String)
         'tuple-params $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn tuple-params (guidepost)
-            let
-                n $ &enum:count guidepost
-              if
-                and (>= n 1) (<= n 5)
-                loop
-                    i 1
-                    acc $ []
-                  hint-fn $ Fn Number (List String)
-                    -> $ List String
-                  if (< i n)
-                    let
-                        value $ respo-router.schema/read-item guidepost i $ fn (item)
-                          match (try-decode-map-as item 'String)
-                            (:ok text) text
-                            (:err _) (raise "|[respo-router/tuple-params] expected String")
-                      recur (inc i) (conj acc value)
-                    , acc
+            match guidepost
+              (:0 _) ([])
+              (:1 _ a) ([] a)
+              (:2 _ a b) ([] a b)
+              (:3 _ a b c) ([] a b c)
+              (:4 _ a b c d) ([] a b c d)
+              (:5 _ a b c d e) ([] a b c d e)
+              (:404 _)
                 raise $ str "|unknown tuple:" guidepost
           :examples $ []
-          :schema $ quote $ Fn AnyEnum
+          :schema $ quote $ Fn respo-router.schema/RouteTuple
             -> $ List String
-            :open :decode
           :tests $ [] $ %{} 'TestEntry (:name |unwraps-guidepost-parameters)
             :code $ quote $ assert |Expected-equal-values:
               &= ([] |t1234)
-                tuple-params $ Some |t1234
+                tuple-params $ respo-router.schema/RouteTuple :1 :room |t1234
             :tags $ #{} :regression :router
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns respo-router.format
@@ -500,8 +511,8 @@
               , router-mode
           :examples $ []
           :schema $ quote $ Fn (List respo-router.schema/RouteRule)
-            Fn *dispatch-op (-> Unit) (:features :state)
-            , Tag (-> Unit) (:features :js-ffi :state)
+            Fn *dispatch-op (-> Unit) (:features :io :js-ffi :state)
+            , Tag (-> Unit) (:features :io :js-ffi :state)
         'listen-address! $ %{} 'CodeEntry
           :doc "|Register a browser listener with a parser and a callback that share the same route type."
           :code $ quote $ defn listen-address! (rules parse-route notify! router-mode)
@@ -529,15 +540,15 @@
           :examples $ []
           :schema $ quote $ Fn (List respo-router.schema/RouteRule)
             Fn String (List respo-router.schema/RouteRule) (-> Route)
-            Fn Route $ -> Unit
-            , Tag (-> Unit) (:generics Route) (:features :js-ffi :state)
+            Fn Route (-> Unit) (:features :io :js-ffi :state)
+            , Tag (-> Unit) (:generics Route) (:features :io :js-ffi :state)
         'listen-typed! $ %{} 'CodeEntry
           :doc "|Listen for browser navigation with a ParsedRouter callback."
           :code $ quote $ defn listen-typed! (rules notify! router-mode) (listen-address! rules parse-address-typed notify! router-mode)
           :examples $ []
           :schema $ quote $ Fn (List respo-router.schema/RouteRule)
             Fn respo-router.schema/ParsedRouter $ -> Unit
-            , Tag (-> Unit) (:features :js-ffi :state)
+            , Tag (-> Unit) (:features :io :js-ffi :state)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns respo-router.listener
           :require
@@ -548,7 +559,7 @@
         '*store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defref *store (initial-store)
           :examples $ []
-          :schema $ quote $ Ref schema/Store (:open :cache)
+          :schema $ quote $ Ref schema/Store
         'dispatch! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn dispatch! (op) (js/console.log |dispatch! op)
             let
@@ -559,9 +570,11 @@
                   (:router/route router)
                     schema/Store :router router :states $ :states store
               reset! *store new-store
+              render-app!
+              render-router!
               , &unit
           :examples $ []
-          :schema $ quote $ Fn schema/Op (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn schema/Op (-> Unit) (:features :io :js-ffi :state)
         'initial-store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn initial-store ()
             let
@@ -571,11 +584,7 @@
           :examples $ []
           :schema $ quote $ Fn (-> schema/Store) (:features :js-ffi)
         'main! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn main! () (calcit.js/load-console-formatter!) (render-app!) (listen! router-rules dispatch! router-mode) (render-router!)
-            add-watch! *store :changes $ fn (store prev) (render-app!)
-            add-watch! *store :router-changes $ fn (store prev) (render-router!)
-            println "|app started!"
-            , &unit
+          :code $ quote $ defn main! () (calcit.js/load-console-formatter!) (render-app!) (listen! router-rules dispatch! router-mode) (render-router!) (println "|app started!") &unit
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
         'mount-target $ %{} 'CodeEntry (:doc |)
@@ -587,10 +596,7 @@
         'reload! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reload! ()
             if (js-nullish? build-errors)
-              do (clear-cache!) (remove-watch! *store :changes) (remove-watch! *store :router-changes)
-                add-watch! *store :changes $ fn (store prev) (render-app!)
-                add-watch! *store :router-changes $ fn (store prev) (render-router!)
-                render-app!
+              do (clear-cache!) (render-app!)
                 (js-cast hud! (Fn String String (-> Unit)))
                   , |ok~ |Ok
               (js-cast hud! (Fn String JsObject (-> Unit)))
@@ -671,15 +677,15 @@
         'list-to-tuple $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn list-to-tuple (r-tag ret)
             match (.len ret)
-              0 $ :: r-tag
-              1 $ :: r-tag $ &list:nth ret 0
-              2 $ :: r-tag (&list:nth ret 0) (&list:nth ret 1)
-              3 $ :: r-tag (&list:nth ret 0) (&list:nth ret 1) (&list:nth ret 2)
-              4 $ :: r-tag (&list:nth ret 0) (&list:nth ret 1) (&list:nth ret 2) (&list:nth ret 3)
-              5 $ :: r-tag (&list:nth ret 0) (&list:nth ret 1) (&list:nth ret 2) (&list:nth ret 3) (&list:nth ret 4)
+              0 $ respo-router.schema/RouteTuple :0 r-tag
+              1 $ respo-router.schema/RouteTuple :1 r-tag $ &list:nth ret 0
+              2 $ respo-router.schema/RouteTuple :2 r-tag (&list:nth ret 0) (&list:nth ret 1)
+              3 $ respo-router.schema/RouteTuple :3 r-tag (&list:nth ret 0) (&list:nth ret 1) (&list:nth ret 2)
+              4 $ respo-router.schema/RouteTuple :4 r-tag (&list:nth ret 0) (&list:nth ret 1) (&list:nth ret 2) (&list:nth ret 3)
+              5 $ respo-router.schema/RouteTuple :5 r-tag (&list:nth ret 0) (&list:nth ret 1) (&list:nth ret 2) (&list:nth ret 3) (&list:nth ret 4)
               _ $ raise "|too many parameters"
           :examples $ []
-          :schema $ quote $ Fn Tag (List String) (-> AnyEnum) (:open :reflect)
+          :schema $ quote $ Fn Tag (List String) (-> respo-router.schema/RouteTuple)
         'match-pattern $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn match-pattern (acc paths pattern)
             match (destruct-list pattern)
@@ -864,11 +870,10 @@
                 match step
                   (:matched entry)
                     list-to-tuple (:name entry) (:params entry)
-                  (:unmatched remaining) (:: :404 remaining)
+                  (:unmatched remaining) (respo-router.schema/RouteTuple :404 remaining)
           :examples $ []
-          :schema $ quote $ Fn (List AnyEnum) (List String) (List respo-router.schema/RouteRule)
-            -> $ List AnyEnum
-            :open :reflect
+          :schema $ quote $ Fn (List respo-router.schema/RouteTuple) (List String) (List respo-router.schema/RouteRule)
+            -> $ List respo-router.schema/RouteTuple
         'parse-query $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn parse-query (text)
             if
@@ -955,6 +960,12 @@
             :unmatched $ List String
           :examples $ []
           :schema $ quote EnumDef
+        'RouteTuple $ %{} 'CodeEntry
+          :doc "|Nominal route tuple representing a matched route tag with 0..5 String parameters or a :404 unmatched path tail."
+          :code $ quote $ defenum RouteTuple (:0 Tag) (:1 Tag String) (:2 Tag String String) (:3 Tag String String String) (:4 Tag String String String String) (:5 Tag String String String String String)
+            :404 $ List String
+          :examples $ []
+          :schema $ quote EnumDef
         'Router $ %{} 'CodeEntry
           :doc "|Router state. `:path` holds the matched entries, such as `:: :team |t1` (route name plus String parameters) or `:: :404 ([] |a |b)` for the unmatched rest; `:query` maps names to QueryValue."
           :code $ quote $ defstruct Router
@@ -1006,18 +1017,29 @@
               :tags $ #{} :boundary :router
         'read-item $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn read-item (values index decode)
-            if (= index 0)
-              decode $ &enum:nth values 0
-              let
-                  params $ &enum:params values
-                  payload-idx $ - index 1
-                if
-                  and (>= payload-idx 0)
-                    < payload-idx $ &list:count params
-                  decode $ &list:nth params payload-idx
-                  raise $ str-spaced |Missing |item |at |index index |in: values
+            let
+                items $ match values
+                  (:0 tag)
+                    [] $ assert-type tag Dynamic
+                  (:1 tag a)
+                    [] (assert-type tag Dynamic) (assert-type a Dynamic)
+                  (:2 tag a b)
+                    [] (assert-type tag Dynamic) (assert-type a Dynamic) (assert-type b Dynamic)
+                  (:3 tag a b c)
+                    [] (assert-type tag Dynamic) (assert-type a Dynamic) (assert-type b Dynamic) (assert-type c Dynamic)
+                  (:4 tag a b c d)
+                    [] (assert-type tag Dynamic) (assert-type a Dynamic) (assert-type b Dynamic) (assert-type c Dynamic) (assert-type d Dynamic)
+                  (:5 tag a b c d e)
+                    [] (assert-type tag Dynamic) (assert-type a Dynamic) (assert-type b Dynamic) (assert-type c Dynamic) (assert-type d Dynamic) (assert-type e Dynamic)
+                  (:404 rem)
+                    [] (assert-type :404 Dynamic) (assert-type rem Dynamic)
+              if
+                and (>= index 0)
+                  < index $ &list:count items
+                decode $ &list:nth items index
+                raise $ str-spaced |Missing |item |at |index index |in: values
           :examples $ []
-          :schema $ quote $ Fn AnyEnum Number
+          :schema $ quote $ Fn RouteTuple Number
             Fn Dynamic $ -> Output
             -> Output
             :generics Output
