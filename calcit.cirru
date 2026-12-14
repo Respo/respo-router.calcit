@@ -548,7 +548,7 @@
         '*store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defref *store (initial-store)
           :examples $ []
-          :schema $ quote $ Ref schema/Store
+          :schema $ quote $ Ref schema/Store (:open :cache)
         'dispatch! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn dispatch! (op) (js/console.log |dispatch! op)
             let
