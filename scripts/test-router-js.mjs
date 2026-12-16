@@ -26,6 +26,7 @@ try {
   symlinkSync(path.join(root, ".calcit", "modules"), path.join(scratch, ".calcit", "modules"), "dir");
   const operations = [];
   const calls = [];
+  const trapTests = [];
   listed.tests.forEach(({ id }, index) => {
     const separator = id.indexOf("#");
     const target = id.slice(0, separator);
@@ -38,11 +39,15 @@ try {
       JSON.stringify(["defn", helper, [], test.code, "&unit"])]);
     operations.push(["edit", "schema", `${namespace}/${helper}`, "--input-format", "cirru", "--code",
       "quote $ Fn (-> Unit)"]);
-    calls.push([`${namespace}/${helper}`]);
+    if (test.tags?.includes("trap")) {
+      trapTests.push({ id, namespace, helper: helper.replace(/-/g, "_"), ref: `${namespace}/${helper}` });
+    } else {
+      calls.push([`${namespace}/${helper}`]);
+    }
   });
   const entry = "respo-router.format/replay-all-attached";
   operations.push(["edit", "def", entry, "--input-format", "json-ast", "--code",
-    JSON.stringify(["defn", "replay-all-attached", [], ...calls, "&unit"])]);
+    JSON.stringify(["defn", "replay-all-attached", [], ...calls, ["[]", ...trapTests.map((t) => t.ref)], "&unit"])]);
   operations.push(["edit", "schema", entry, "--input-format", "cirru", "--code",
     "quote $ Fn (-> Unit)"]);
   operations.push(["config", "set", "init-fn", entry]);
@@ -55,6 +60,11 @@ try {
   const generated = await import(pathToFileURL(path.join(output, "respo-router.format.mjs")).href);
   assert.equal(typeof generated.replay_all_attached, "function");
   generated.replay_all_attached();
+  for (const trap of trapTests) {
+    const mod = await import(pathToFileURL(path.join(output, `${trap.namespace}.mjs`)).href);
+    assert.equal(typeof mod[trap.helper], "function", `Missing trap helper for ${trap.id}`);
+    assert.throws(() => mod[trap.helper](), /\[respo-router\/path-segments\]/, `Expected trap for ${trap.id}`);
+  }
   console.log(`Generated JS replay passed: ${listed.selected}/${listed.selected} original attached ASTs`);
   run("--emit-path", output, "calcit.cirru", "js");
   // Browser listeners are exercised against the emitted module without opening a browser.
