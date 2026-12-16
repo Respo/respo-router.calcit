@@ -1009,17 +1009,14 @@
               :code $ quote $ assert= ([] |team "|中文😀")
                 path-segments $ [] |team "|中文😀"
               :tags $ #{} :boundary :router
-            %{} 'TestEntry (:name |reject-non-list)
-              :code $ quote $ assert= "|[respo-router/path-segments] expected List"
-                try (path-segments |team)
-                  fn (error) error
-              :tags $ #{} :boundary :router
-            %{} 'TestEntry (:name |reject-invalid-element)
-              :code $ quote $ assert= "|[respo-router/path-segments] expected String segment"
-                try
-                  path-segments $ [] |team 1
-                  fn (error) error
-              :tags $ #{} :boundary :router
+            %{} 'TestEntry (:expect-trap "|[respo-router/path-segments] expected List") (:name |reject-non-list)
+              :code $ quote $ path-segments |team
+              :tags $ #{} :boundary :router :trap
+            %{} 'TestEntry
+              :expect-trap "|[respo-router/path-segments] expected String segment"
+              :name |reject-invalid-element
+              :code $ quote $ path-segments ([] |team 1)
+              :tags $ #{} :boundary :router :trap
         'read-item $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn read-item (values index decode)
             let
