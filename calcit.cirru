@@ -879,9 +879,14 @@
             if
               &= | $ trim text
               {}
-              -> (split text |&)
-                map $ fn (piece) (split piece |=)
-                pairs-map
+              let
+                  init $ assert-type ({}) (Map String String)
+                foldl (split text |&) init $ fn (acc piece)
+                  let
+                      parts $ split piece |=
+                      k $ .unwrap-or (nth parts 0) |
+                      v $ .unwrap-or (nth parts 1) |
+                    .assoc acc k v
           :examples $ []
           :schema $ quote $ Fn String
             -> $ Map String String
