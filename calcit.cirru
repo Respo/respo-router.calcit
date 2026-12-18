@@ -311,7 +311,7 @@
           :code $ quote $ defn router->string (router rules)
             let
                 path $ foldl (:path router) | $ fn (acc step)
-                  hint-fn $ Fn String respo-router.schema/RouteStep $ -> String
+                  fn-type $ Fn String respo-router.schema/RouteStep $ -> String
                   match step
                     (:matched entry)
                       str acc $ format-route-entry entry rules
@@ -400,7 +400,7 @@
           :code $ quote $ defn router->string-typed (router rules)
             let
                 path $ foldl (:path router) | $ fn (acc step)
-                  hint-fn $ Fn String respo-router.schema/RouteStep $ -> String
+                  fn-type $ Fn String respo-router.schema/RouteStep $ -> String
                   match step
                     (:matched entry)
                       str acc $ format-route-entry entry rules
@@ -450,7 +450,7 @@
             ->
               .to-list $ keys query
               map $ fn (k)
-                hint-fn $ Fn String $ -> String
+                fn-type $ Fn String $ -> String
                 str k |= $ query-value-text $ .unwrap (get query k)
               .join-string |&
           :examples $ []
