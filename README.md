@@ -266,6 +266,36 @@ Some special routes:
 * `[]` represents `/`
 * `404` is generated when no route is matched
 
+### 百分号编码边界 / Percent-encoding boundary
+
+Router IR（`Router`、`ParsedRouter`、`RouteEntry` 的 `:params` 与 `:query`）按原样保留 URL 中的原始字符串，**不会自动执行百分号解码或编码**：
+
+- **解析（`parse-address` / `parse-address-typed`）**：先按首个 `?` 拆分路径与查询，再按 `/`、`&`、`=` 切分，直接返回原始分段字符串。例如 `#/team/%E7%8C%AB%20A?name=%E4%B8%AD%E6%96%87%20%26%20x` 解析得到的 `team-id` 为 `"%E7%8C%AB%20A"`、`query["name"]` 为 `"%E4%B8%AD%E6%96%87%20%26%20x"`。
+- **格式化（`router->string` / `router->string-typed` / `stringify-query`）**：直接拼接路径段和 `k=v` 对，不会对参数或查询值做 `encodeURIComponent`。因此若直接传入未编码的 `a&b=2`，`stringify-query` 会输出 `q=a&b=2`，再次解析会拆成 `q=a` 与 `b=2`；若把从 IR 读出的已编码字符串再次编码，则会造成双重编码。
+- **调用方约定**：在 UI 展示或业务消费边界按需解码一次；在构造新路由写入 URL 之前对原始业务文本编码一次，避免对 IR 中的原编码值重复编码。浏览器环境下可直接使用 `js/decodeURIComponent` 与 `js/encodeURIComponent`（注意捕获非法 `%` 序列抛出的 `URIError`）：
+
+```cirru.no-check
+; 1. 读取 IR 参数/查询值用于展示（按需解码一次）
+let
+    raw-name $ option:unwrap-or (get (:query router) |name) |
+    display-name $ js/decodeURIComponent raw-name
+  div ({}) $ <> display-name
+
+; 2. 从未编码的业务输入构造路由（写入前编码一次）
+let
+    encoded-team $ js/encodeURIComponent |猫 A
+    encoded-q $ js/encodeURIComponent |a&b=2
+  respo-router.schema/ParsedRouter
+    :path $ []
+      respo-router.schema/RouteStep :matched
+        respo-router.schema/RouteEntry :name :team
+          :params $ [] encoded-team
+          :pattern None
+    :query $ {} (|q encoded-q)
+```
+
+> **English summary**: Router IR (`Router`, `ParsedRouter`, `RouteEntry.params`, and `:query`) preserves **raw (un-decoded) strings** from the URL, and `router->string` / `router->string-typed` / `stringify-query` concatenate segments and `k=v` pairs without automatic percent-encoding. Callers should decode once at display/consumption boundaries (e.g. `js/decodeURIComponent`, handling malformed `%` sequences) and encode once when constructing routes from unencoded user text (e.g. `js/encodeURIComponent`), avoiding double-encoding values already read from Router IR.
+
 ### Workflow
 
 https://github.com/calcit-lang/respo-calcit-workflow
@@ -362,6 +392,7 @@ COS Action 固定到精确正式 tag v1.2.0，配置 `public-base-url` 启用内
 ### 限制
 
 - 路由规则、任意 tag 的匿名 Enum payload 和 query 值仍是兼容开放数据，不能把外层 Enum 声明理解为全部 payload 已验证。
+- 路由解析与格式化不自动执行百分号编解码；未编码的 `/`、`?`、`&`、`=` 会按 URL 分隔符切分，不能原样往返，调用方需在边界显式编解码并处理 `%2F`、`+`/空格与非法 `%` 序列。
 - browser listener 与 URL 写入仍使用现有 JS FFI；native 回归只执行纯解析、格式化与边界测试。
 - 上述稳定线迁移不改变路由 IR、URL 转义或浏览器历史策略。
 
