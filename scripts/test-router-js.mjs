@@ -27,18 +27,24 @@ try {
   const operations = [];
   const calls = [];
   const trapTests = [];
+  const allFeatures = new Set();
   listed.tests.forEach(({ id }, index) => {
     const separator = id.indexOf("#");
     const target = id.slice(0, separator);
     const name = id.slice(separator + 1);
-    const test = definitions.get(target).tests.find((test) => test.name === name);
+    const def = definitions.get(target);
+    const test = def.tests.find((test) => test.name === name);
     assert.ok(test?.code, `Missing test AST: ${id}`);
     const namespace = target.split("/")[0];
     const helper = `replay-attached-${index}`;
+    const schemaMap = def.schema?.[0] === "{}" ? def.schema
+      : def.schema?.find?.((node) => Array.isArray(node) && node[0] === "{}");
+    const ownerFeatures = schemaMap?.find((node) => node[0] === ":features")?.[1]?.slice(1) ?? [];
+    ownerFeatures.forEach((f) => allFeatures.add(f));
     operations.push(["edit", "def", `${namespace}/${helper}`, "--input-format", "json-ast", "--code",
       JSON.stringify(["defn", helper, [], test.code, "&unit"])]);
-    operations.push(["edit", "schema", `${namespace}/${helper}`, "--input-format", "cirru", "--code",
-      "quote $ Fn (-> Unit)"]);
+    operations.push(["edit", "schema", `${namespace}/${helper}`, "--input-format", "json-ast", "--code",
+      JSON.stringify(["Fn", ["->", "Unit"], ...(ownerFeatures.length ? [[":features", ...ownerFeatures]] : [])])]);
     if (test.tags?.includes("trap")) {
       trapTests.push({ id, namespace, helper: helper.replace(/-/g, "_"), ref: `${namespace}/${helper}` });
     } else {
@@ -48,8 +54,8 @@ try {
   const entry = "respo-router.format/replay-all-attached";
   operations.push(["edit", "def", entry, "--input-format", "json-ast", "--code",
     JSON.stringify(["defn", "replay-all-attached", [], ...calls, ["[]", ...trapTests.map((t) => t.ref)], "&unit"])]);
-  operations.push(["edit", "schema", entry, "--input-format", "cirru", "--code",
-    "quote $ Fn (-> Unit)"]);
+  operations.push(["edit", "schema", entry, "--input-format", "json-ast", "--code",
+    JSON.stringify(["Fn", ["->", "Unit"], ...(allFeatures.size ? [[":features", ...allFeatures]] : [])])]);
   operations.push(["config", "set", "init-fn", entry]);
   operations.push(["config", "set", "reload-fn", entry]);
   const code = JSON.stringify(operations);
@@ -138,6 +144,91 @@ try {
   render.render_url_typed_$x_(manual, teamRules, history);
   render.render_url_typed_$x_(manual, teamRules, history);
   assert.equal(pushes, beforeManual + 1, "route pattern metadata should not create duplicate history");
+
+  // Regression #127: consecutive synchronous hash writes must not leak self-navigation callbacks
+  // even when the first update's zero-delay timer runs before the second hashchange event.
+  const hashListeners = [];
+  globalThis.window = {
+    addEventListener(event, handler) {
+      if (event === "hashchange") hashListeners.push(handler);
+      handlers.set(event, handler);
+    },
+  };
+  let currentHash = "#/init";
+  const taskQueue = [];
+  const realSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, _delay) => {
+    taskQueue.push(fn);
+    return taskQueue.length;
+  };
+  globalThis.location = {
+    pathname: "/",
+    search: "",
+    get hash() { return currentHash; },
+    set hash(value) {
+      const normalized = value.startsWith("#") ? value : `#${value}`;
+      if (normalized !== currentHash) {
+        currentHash = normalized;
+        taskQueue.push(() => {
+          for (const fn of hashListeners) fn({});
+        });
+      }
+    },
+    get href() { return `http://localhost${this.pathname}${this.search}${this.hash}`; },
+  };
+  const drainTasks = () => {
+    while (taskQueue.length > 0) {
+      const task = taskQueue.shift();
+      task();
+    }
+  };
+  try {
+    const typedCalls = [];
+    const legacyCalls = [];
+    listener.listen_typed_$x_(rules, (route) => { typedCalls.push(route); }, hash);
+    listener.listen_$x_(rules, (op) => { legacyCalls.push(op); }, hash);
+
+    // 1. Two consecutive legacy render-url! calls in the same task
+    render.render_url_$x_(legacy("/a"), rules, hash);
+    render.render_url_$x_(legacy("/b"), rules, hash);
+    drainTasks();
+    assert.equal(location.hash, "#/b");
+    assert.equal(typedCalls.length, 0, "consecutive render-url! must not trigger listen-typed!");
+    assert.equal(legacyCalls.length, 0, "consecutive render-url! must not trigger listen!");
+
+    // 2. Two consecutive typed render-url-typed! calls in the same task
+    render.render_url_typed_$x_(typed("/c"), rules, hash);
+    render.render_url_typed_$x_(typed("/d"), rules, hash);
+    drainTasks();
+    assert.equal(location.hash, "#/d");
+    assert.equal(typedCalls.length, 0, "consecutive render-url-typed! must not trigger listen-typed!");
+    assert.equal(legacyCalls.length, 0, "consecutive render-url-typed! must not trigger listen!");
+
+    // 3. Alternating legacy and typed render calls in the same task
+    render.render_url_$x_(legacy("/e"), rules, hash);
+    render.render_url_typed_$x_(typed("/f"), rules, hash);
+    drainTasks();
+    assert.equal(location.hash, "#/f");
+    assert.equal(typedCalls.length, 0, "alternating render-url!/render-url-typed! must not leak");
+    assert.equal(legacyCalls.length, 0, "alternating render-url!/render-url-typed! must not leak");
+
+    // 4. Single internal hash update still suppresses itself
+    render.render_url_typed_$x_(typed("/g"), rules, hash);
+    drainTasks();
+    assert.equal(location.hash, "#/g");
+    assert.equal(typedCalls.length, 0, "single render-url-typed! must not leak");
+    assert.equal(legacyCalls.length, 0, "single render-url-typed! must not leak");
+
+    // 5. Real external hash navigation after internal updates triggers each listener once
+    location.hash = "#/external";
+    drainTasks();
+    assert.equal(location.hash, "#/external");
+    assert.equal(typedCalls.length, 1, "external hashchange must notify listen-typed! once");
+    assert.equal(legacyCalls.length, 1, "external hashchange must notify listen! once");
+    assert.ok(core._$n__$e_(typedCalls[0], typed("/external")));
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
 } finally {
   assert.deepEqual(readFileSync(path.join(root, "calcit.cirru")), original, "Canonical Snapshot changed during replay");
   // This uniquely created child contains only this run's copied Snapshot and output.

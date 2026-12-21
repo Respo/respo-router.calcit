@@ -193,15 +193,14 @@
                     :hash $ let
                         current-hash $ js-ffi.contract/expect-string |location.hash js/location.hash
                         old-router $ parse-address (strip-sharp current-hash) rules
-                      ; echo old-router router (not= old-router router) (= old-router router)
                       if (not= old-router router)
                         let
                             new-hash $ str |# $ router->string router rules
-                          ; println "|force set path to:" new-hash
-                          reset! *ignored? true
-                          ; echo |new: new-hash
+                            ignore-token $ begin-hash-ignore!
                           calcit.js/set! js/location.hash new-hash
-                          js/setTimeout $ fn () (reset! *ignored? false) (; println "|ignore end")
+                          js/setTimeout
+                            fn () $ end-hash-ignore! ignore-token
+                            , 0
                     :history $ let
                         old-address $ str js/location.pathname js/location.search
                         old-router $ parse-address old-address rules
@@ -225,8 +224,13 @@
                       target-hash $ target-url :hash
                       old-router $ respo-router.parser/parse-address-typed (strip-sharp current-hash) rules
                       target-router $ respo-router.parser/parse-address-typed (strip-sharp target-hash) rules
-                    when (not= old-router target-router) (reset! *cached-router None) (reset! *ignored? true) (calcit.js/set! js/location.hash target-hash)
-                      js/setTimeout $ fn () $ reset! *ignored? false
+                    when (not= old-router target-router) (reset! *cached-router None)
+                      let
+                          ignore-token $ begin-hash-ignore!
+                        calcit.js/set! js/location.hash target-hash
+                        js/setTimeout
+                          fn () $ end-hash-ignore! ignore-token
+                          , 0
                   :history $ let
                       old-address $ str js/location.pathname js/location.search
                       target-url $ js-ffi.shared/url-create target base
@@ -242,7 +246,7 @@
         :code $ quote $ ns respo-router.core
           :require
             respo-router.format :refer $ router->string router->string-iter strip-sharp
-            respo-router.listener :refer $ *ignored?
+            respo-router.listener :refer $ begin-hash-ignore! end-hash-ignore!
             respo-router.parser :refer $ parse-address
     'respo-router.format $ %{} 'FileEntry
       :defs $ {}
@@ -498,10 +502,56 @@
           :require $ calcit.test :refer $ is
     'respo-router.listener $ %{} 'FileEntry
       :defs $ {}
+        '*ignore-seq $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *ignore-seq 0
+          :examples $ []
+          :schema $ quote $ Ref Number
         '*ignored? $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defref *ignored? false
           :examples $ []
           :schema $ quote $ Ref Bool
+        'begin-hash-ignore! $ %{} 'CodeEntry
+          :doc "|Mark an internal hash update in progress and return a generation token."
+          :code $ quote $ defn begin-hash-ignore! ()
+            let
+                next-seq $ + @*ignore-seq 1
+              reset! *ignore-seq next-seq
+              reset! *ignored? true
+              , next-seq
+          :examples $ []
+          :schema $ quote $ Fn (-> Number) (:features :state)
+        'end-hash-ignore! $ %{} 'CodeEntry
+          :doc "|Clear hashchange suppression only when token matches the latest internal hash update."
+          :code $ quote $ defn end-hash-ignore! (token)
+            when (= @*ignore-seq token) (reset! *ignored? false)
+            , &unit
+          :examples $ []
+          :schema $ quote $ Fn Number (-> Unit) (:features :state)
+          :tests $ []
+            %{} 'TestEntry
+              :name |consecutive-internal-updates-stay-ignored-until-latest-token
+              :code $ quote $ let
+                  t1 $ begin-hash-ignore!
+                  t2 $ begin-hash-ignore!
+                assert= true @*ignored?
+                end-hash-ignore! t1
+                assert= true @*ignored?
+                end-hash-ignore! t2
+                assert= false @*ignored?
+            %{} 'TestEntry (:name |single-update-clears-ignored)
+              :code $ quote $ let
+                  t $ begin-hash-ignore!
+                assert= true @*ignored?
+                end-hash-ignore! t
+                assert= false @*ignored?
+            %{} 'TestEntry (:name |out-of-order-stale-token-is-noop)
+              :code $ quote $ let
+                  t1 $ begin-hash-ignore!
+                  t2 $ begin-hash-ignore!
+                end-hash-ignore! t2
+                assert= false @*ignored?
+                end-hash-ignore! t1
+                assert= false @*ignored?
         'listen! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn listen! (rules dispatch! router-mode)
             listen-address! rules parse-address
