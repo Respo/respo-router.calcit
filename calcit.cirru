@@ -3,11 +3,11 @@
   :about "|Machine-generated snapshot. Do not edit directly — changes will be overwritten. Use `calcit query` to inspect and `calcit edit`/`calcit tree` to modify. Run `calcit docs agents --contract` before mutations; use `--full` for first orientation or changed contract digest. Manual edits must follow format and schema conventions, then run `calcit edit format`."
   :package |respo-router
   :entries $ {}
-    :default $ {} (:init-fn 'respo-router.main/main!) (:mode :js) (:reload-fn 'respo-router.main/reload!) (:target :browser)
-      :modules $ [] |respo.calcit/ |js-ffi/
+    :default $ {} (:init-fn 'respo-router.main/main!) (:reload-fn 'respo-router.main/reload!) (:target :browser)
+      :modules $ []
       :type-slots $ {} $ :dispatch-op 'respo-router.schema/Op
-    :test $ {} (:description "|Legacy entry; use calcit test for tests") (:init-fn 'respo-router.main/main!) (:mode :js) (:reload-fn 'respo-router.main/reload!) (:target :browser)
-      :modules $ [] |respo.calcit/
+    :test $ {} (:description "|Legacy entry; use calcit test for tests") (:init-fn 'respo-router.main/main!) (:reload-fn 'respo-router.main/reload!) (:target :browser)
+      :modules $ []
       :type-slots $ {} $ :dispatch-op 'respo-router.schema/Op
   :files $ {}
     'respo-router.comp.container $ %{} 'FileEntry
@@ -289,7 +289,6 @@
           :code $ quote $ defn router->string (router rules)
             let
                 path $ foldl (:path router) | $ fn (acc step)
-                  fn-type $ Fn String respo-router.schema/RouteStep $ -> String
                   match step
                     (:matched entry)
                       str acc $ format-route-entry entry rules
@@ -376,7 +375,6 @@
           :code $ quote $ defn router->string-typed (router rules)
             let
                 path $ foldl (:path router) | $ fn (acc step)
-                  fn-type $ Fn String respo-router.schema/RouteStep $ -> String
                   match step
                     (:matched entry)
                       str acc $ format-route-entry entry rules
@@ -424,7 +422,6 @@
             ->
               .to-list $ keys query
               map $ fn (k)
-                fn-type $ Fn String $ -> String
                 str k |= $ query-value-text $ .unwrap (get query k)
               .join-string |&
           :schema $ quote $ Fn (Map String respo-router.schema/QueryValue) (-> String)
