@@ -221,11 +221,77 @@
                   _ $ js/console.warn "|Unknown router-mode:" router-mode
             , &unit
           :schema $ quote $ Fn respo-router.schema/ParsedRouter (List respo-router.schema/RouteRule) Tag (-> Unit) (:features :js-ffi :state)
+        'use-route-tab $ %{} 'CodeEntry
+          :doc "|Create a typed StateSlot<Tag> at states for managing sub-route tab state with polymorphic .get, .cursor, .set!, .update!, and .reset!."
+          :code $ quote $ defn use-route-tab (states default-tab) (use-state states Tag default-tab)
+          :schema $ quote $ Fn StateInput Tag
+            -> $ respo.hooks/StateSlot Tag
+            :generics StateInput
+          :tests $ []
+            %{} 'TestEntry (:name |route-tab-sandbox-lifecycle)
+              :code $ quote $ let
+                  sandbox $ respo.hooks/make-hook-sandbox
+                  d! $ .dispatcher sandbox
+                let
+                    tab0 $ use-route-tab
+                      respo.core/>> (.states sandbox) :main-tab
+                      , :overview
+                    sub0 $ use-route-tab
+                      respo.core/>> (.states sandbox) :sub-tab
+                      , :list
+                  assert= ([] :main-tab) (.cursor tab0)
+                  assert= ([] :sub-tab) (.cursor sub0)
+                  assert= :overview $ .get tab0
+                  assert= :list $ .get sub0
+                  .set! tab0 :settings d!
+                  .update! sub0
+                    fn (current)
+                      fn-type $ Fn Tag $ -> Tag
+                      if (= current :list) :detail :list
+                    , d!
+                let
+                    tab1 $ use-route-tab
+                      respo.core/>> (.states sandbox) :main-tab
+                      , :overview
+                    sub1 $ use-route-tab
+                      respo.core/>> (.states sandbox) :sub-tab
+                      , :list
+                  assert= :settings $ .get tab1
+                  assert= :detail $ .get sub1
+                  assert= 2 $ .dispatch-count sandbox
+                  .reset! tab1 d!
+                let
+                    tab2 $ use-route-tab
+                      respo.core/>> (.states sandbox) :main-tab
+                      , :overview
+                    sub2 $ use-route-tab
+                      respo.core/>> (.states sandbox) :sub-tab
+                      , :list
+                  assert= :overview $ .get tab2
+                  assert= :detail $ .get sub2
+                  assert= 3 $ .dispatch-count sandbox
+              :tags $ #{} :sandbox :unit
+            %{} 'TestEntry (:name |route-tab-seeded-states-and-cursor)
+              :code $ quote $ let
+                  empty-states $ assert-type ({}) respo.schema/States
+                  seeded $ assert-type
+                    {} $ :main-tab $ respo.schema/state-value
+                      {} $ :data $ respo.schema/state-value :settings
+                    , respo.schema/States
+                  default-slot $ use-route-tab (respo.core/>> empty-states :main-tab) :overview
+                  seeded-slot $ use-route-tab (respo.core/>> seeded :main-tab) :overview
+                  other-slot $ use-route-tab (respo.core/>> seeded :sub-tab) :list
+                assert= ([] :main-tab) (.cursor default-slot)
+                assert= :overview $ .get default-slot
+                assert= :settings $ .get seeded-slot
+                assert= :list $ .get other-slot
+              :tags $ #{} :unit
       :ns $ %{} 'NsEntry $ :code
         quote $ ns respo-router.core $ :require
           respo-router.format :refer $ router->string router->string-iter strip-sharp
           respo-router.listener :refer $ begin-hash-ignore! end-hash-ignore!
           respo-router.parser :refer $ parse-address
+          respo.hooks :refer $ use-state
     'respo-router.format $ %{} 'FileEntry
       :defs $ {}
         'fill-pattern $ %{} 'CodeEntry

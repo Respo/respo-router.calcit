@@ -10,7 +10,7 @@ const run = (...args) => execFileSync(cli, args, {
   cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
 });
 // These existing discovery APIs expose JSON; executable ASTs come from the CLI.
-const listed = JSON.parse(run("test", "--list", "--require-match", "--format", "json"));
+const listed = JSON.parse(run("test", "--list", "--exclude-tag", "sandbox", "--require-match", "--format", "json"));
 assert.ok(listed.selected > 0, "No attached router tests selected");
 assert.equal(listed.tests.length, listed.selected);
 const targets = [...new Set(listed.tests.map(({ id }) => id.split("#")[0]))];
