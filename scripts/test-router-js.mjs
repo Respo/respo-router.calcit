@@ -40,13 +40,25 @@ try {
     const schemaMap = def.schema?.[0] === "{}" ? def.schema
       : def.schema?.find?.((node) => Array.isArray(node) && node[0] === "{}");
     const ownerFeatures = schemaMap?.find((node) => node[0] === ":features")?.[1]?.slice(1) ?? [];
+    const ownerOpen = schemaMap?.find((node) => node[0] === ":open")?.[1] ?? null;
     ownerFeatures.forEach((f) => allFeatures.add(f));
     operations.push(["edit", "def", `${namespace}/${helper}`, "--input-format", "json-ast", "--code",
       JSON.stringify(["defn", helper, [], test.code, "&unit"])]);
     operations.push(["edit", "schema", `${namespace}/${helper}`, "--input-format", "json-ast", "--code",
-      JSON.stringify(["Fn", ["->", "Unit"], ...(ownerFeatures.length ? [[":features", ...ownerFeatures]] : [])])]);
-    if (test.tags?.includes("trap")) {
-      trapTests.push({ id, namespace, helper: helper.replace(/-/g, "_"), ref: `${namespace}/${helper}` });
+      JSON.stringify([
+        "Fn",
+        ["->", "Unit"],
+        ...(ownerFeatures.length ? [[":features", ...ownerFeatures]] : []),
+        ...(ownerOpen ? [[":open", ownerOpen]] : []),
+      ])]);
+    if (test.tags?.includes("trap") || test.expect_trap) {
+      trapTests.push({
+        id,
+        namespace,
+        helper: helper.replace(/-/g, "_"),
+        ref: `${namespace}/${helper}`,
+        expectTrap: test.expect_trap || "[respo-router/",
+      });
     } else {
       calls.push([`${namespace}/${helper}`]);
     }
@@ -69,7 +81,11 @@ try {
   for (const trap of trapTests) {
     const mod = await import(pathToFileURL(path.join(output, `${trap.namespace}.mjs`)).href);
     assert.equal(typeof mod[trap.helper], "function", `Missing trap helper for ${trap.id}`);
-    assert.throws(() => mod[trap.helper](), /\[respo-router\/path-segments\]/, `Expected trap for ${trap.id}`);
+    assert.throws(
+      () => mod[trap.helper](),
+      (err) => err instanceof Error && err.message.includes(trap.expectTrap),
+      `Expected trap containing "${trap.expectTrap}" for ${trap.id}`
+    );
   }
   console.log(`Generated JS replay passed: ${listed.selected}/${listed.selected} original attached ASTs`);
   run("--emit-path", output, "calcit.cirru", "js");
@@ -79,7 +95,12 @@ try {
   const parser = await import(pathToFileURL(path.join(output, "respo-router.parser.mjs")).href);
   const schema = await import(pathToFileURL(path.join(output, "respo-router.schema.mjs")).href);
   const handlers = new Map();
-  globalThis.window = { addEventListener: (event, handler) => handlers.set(event, handler) };
+  globalThis.window = {
+    addEventListener: (event, handler) => handlers.set(event, handler),
+    removeEventListener: (event, handler) => {
+      if (handlers.get(event) === handler) handlers.delete(event);
+    },
+  };
   globalThis.location = { pathname: "/missing", search: "?q=1", hash: "#/missing?q=1" };
   Object.defineProperty(location, "href", { get: () => `http://localhost${location.pathname}${location.search}${location.hash}` });
   const rules = core._$L_();
@@ -101,12 +122,27 @@ try {
   assert.ok(core._$n__$e_(received, core._PCT__$o__$o_(schema.Op, core.newTag("router/route"), parser.parse_address("/missing?q=1", rules))));
   const render = await import(pathToFileURL(path.join(output, "respo-router.core.mjs")).href);
   let pushes = 0;
-  globalThis.history = { pushState(_state, _title, address) {
-    pushes++;
-    const url = new URL(address, "http://localhost");
-    location.pathname = url.pathname;
-    location.search = url.search;
-  } };
+  let replaces = 0;
+  let hashReplaces = 0;
+  globalThis.location.replace = (address) => {
+    hashReplaces++;
+    const idx = address.indexOf("#");
+    location.hash = idx >= 0 ? address.slice(idx) : `#${address}`;
+  };
+  globalThis.history = {
+    pushState(_state, _title, address) {
+      pushes++;
+      const url = new URL(address, "http://localhost");
+      location.pathname = url.pathname;
+      location.search = url.search;
+    },
+    replaceState(_state, _title, address) {
+      replaces++;
+      const url = new URL(address, "http://localhost");
+      location.pathname = url.pathname;
+      location.search = url.search;
+    },
+  };
   const legacy = address => parser.parse_address(address, rules);
   const typed = address => parser.parse_address_typed(address, rules);
   render.render_url_$x_(legacy("/one"), rules, history);
@@ -145,6 +181,129 @@ try {
   render.render_url_typed_$x_(manual, teamRules, history);
   assert.equal(pushes, beforeManual + 1, "route pattern metadata should not create duplicate history");
 
+  // Verify replace-url! and replace-url-typed! in :history and :hash modes
+  const beforeReplacePushes = pushes;
+  render.replace_url_$x_(legacy("/replaced-one?token=a=b=="), rules, history);
+  assert.equal(pushes, beforeReplacePushes, "replace-url! must not push history");
+  assert.equal(replaces, 1);
+  assert.equal(location.pathname, "/replaced-one");
+  assert.equal(location.search, "?token=a%3Db%3D%3D");
+  render.replace_url_typed_$x_(typed("/replaced-two?q=hello world"), rules, history);
+  render.replace_url_typed_$x_(typed("/replaced-two?q=hello world"), rules, history);
+  assert.equal(pushes, beforeReplacePushes, "replace-url-typed! must not push history");
+  assert.equal(replaces, 2, "duplicate replace-url-typed! should be deduplicated");
+  assert.equal(location.pathname, "/replaced-two");
+
+  render.replace_url_typed_$x_(typed("/hash-replaced?token=x=y=="), rules, hash);
+  assert.equal(hashReplaces, 1);
+  assert.equal(location.hash, "#/hash-replaced?token=x%3Dy%3D%3D");
+  await new Promise(resolve => setTimeout(resolve, 10));
+  render.replace_url_$x_(legacy("/hash-legacy"), rules, hash);
+  assert.equal(hashReplaces, 2);
+  assert.equal(location.hash, "#/hash-legacy");
+  await new Promise(resolve => setTimeout(resolve, 10));
+
+  // Verify listen-disposable! and listen-typed-disposable! teardown
+  const listenerBuckets = new Map();
+  globalThis.window = {
+    addEventListener(event, handler) {
+      if (!listenerBuckets.has(event)) listenerBuckets.set(event, new Set());
+      listenerBuckets.get(event).add(handler);
+    },
+    removeEventListener(event, handler) {
+      listenerBuckets.get(event)?.delete(handler);
+    },
+  };
+  const fireWindowEvent = (event) => {
+    for (const fn of [...(listenerBuckets.get(event) ?? [])]) fn({});
+  };
+  location.pathname = "/disposable-1";
+  location.search = "?k=v=1";
+  const disposableTypedHits = [];
+  const disposableLegacyHits = [];
+  const disposeTypedHistory = listener.listen_typed_disposable_$x_(
+    rules,
+    (route) => { disposableTypedHits.push(route); },
+    history
+  );
+  const disposeLegacyHistory = listener.listen_disposable_$x_(
+    rules,
+    (op) => { disposableLegacyHits.push(op); },
+    history
+  );
+  fireWindowEvent("popstate");
+  assert.equal(disposableTypedHits.length, 1);
+  assert.equal(disposableLegacyHits.length, 1);
+  disposeTypedHistory();
+  disposeTypedHistory(); // idempotent double disposal
+  disposeLegacyHistory();
+  fireWindowEvent("popstate");
+  assert.equal(disposableTypedHits.length, 1, "disposed listen-typed-disposable! must stop receiving popstate");
+  assert.equal(disposableLegacyHits.length, 1, "disposed listen-disposable! must stop receiving popstate");
+
+  // Verify progressive <a href> link click interception (plain left-click vs modified/non-left clicks)
+  const containerMod = await import(pathToFileURL(path.join(output, "respo-router.comp.container.mjs")).href);
+  const respoSchema = await import(pathToFileURL(path.join(output, "respo.schema.mjs")).href);
+  const makeEvent = (overrides = {}, nativeOverrides = {}) => {
+    let prevented = false;
+    const domEv = {
+      type: "click",
+      defaultPrevented: false,
+      button: 0,
+      preventDefault() { prevented = true; this.defaultPrevented = true; },
+      stopPropagation() {},
+      ...nativeOverrides,
+    };
+    const respoEv = make(
+      respoSchema.RespoEvent,
+      tag("type"), tag("click"),
+      tag("value"), null,
+      tag("checked"), null,
+      tag("original-event"), domEv,
+      tag("event"), domEv,
+      tag("key"), null,
+      tag("code"), null,
+      tag("key-code"), null,
+      tag("keycode"), null,
+      tag("ctrl?"), overrides.ctrl ?? false,
+      tag("meta?"), overrides.meta ?? false,
+      tag("alt?"), overrides.alt ?? false,
+      tag("shift?"), overrides.shift ?? false,
+      tag("is-composing?"), false,
+      tag("msg"), null
+    );
+    return { respoEv, wasPrevented: () => prevented };
+  };
+
+  let navCount = 0;
+  const wrappedClick = render.router_link_click((_e, _d) => { navCount++; });
+
+  const plain = makeEvent();
+  wrappedClick(plain.respoEv, () => {});
+  assert.equal(plain.wasPrevented(), true, "plain left-click must call preventDefault()");
+  assert.equal(navCount, 1, "plain left-click must invoke SPA navigation handler");
+
+  for (const modKey of ["meta", "ctrl", "shift", "alt"]) {
+    const modified = makeEvent({ [modKey]: true });
+    wrappedClick(modified.respoEv, () => {});
+    assert.equal(modified.wasPrevented(), false, `${modKey}-modified click must not preventDefault()`);
+    assert.equal(navCount, 1, `${modKey}-modified click must let browser open link natively`);
+  }
+
+  const middleClick = makeEvent({}, { button: 1 });
+  wrappedClick(middleClick.respoEv, () => {});
+  assert.equal(middleClick.wasPrevented(), false, "middle-button click must not preventDefault()");
+  assert.equal(navCount, 1, "middle-button click must not trigger SPA navigation");
+
+  const alreadyPrevented = makeEvent({}, { defaultPrevented: true });
+  wrappedClick(alreadyPrevented.respoEv, () => {});
+  assert.equal(navCount, 1, "already defaultPrevented click must not trigger SPA navigation");
+
+  const linkEl = containerMod.render_link("team", render.route_href("/team/t1234", hash), (_e, _d) => {});
+  const attrsStr = JSON.stringify(linkEl);
+  assert.ok(attrsStr.includes("#/team/t1234"), "render-link must render a real #/team/t1234 href");
+  assert.ok(!attrsStr.includes("javascript:;"), "render-link must not emit javascript:; href");
+
   // Regression #127: consecutive synchronous hash writes must not leak self-navigation callbacks
   // even when the first update's zero-delay timer runs before the second hashchange event.
   const hashListeners = [];
@@ -152,6 +311,13 @@ try {
     addEventListener(event, handler) {
       if (event === "hashchange") hashListeners.push(handler);
       handlers.set(event, handler);
+    },
+    removeEventListener(event, handler) {
+      if (event === "hashchange") {
+        const idx = hashListeners.indexOf(handler);
+        if (idx >= 0) hashListeners.splice(idx, 1);
+      }
+      if (handlers.get(event) === handler) handlers.delete(event);
     },
   };
   let currentHash = "#/init";
@@ -175,6 +341,10 @@ try {
       }
     },
     get href() { return `http://localhost${this.pathname}${this.search}${this.hash}`; },
+    replace(value) {
+      const idx = value.indexOf("#");
+      this.hash = idx >= 0 ? value.slice(idx) : value;
+    },
   };
   const drainTasks = () => {
     while (taskQueue.length > 0) {
@@ -226,6 +396,29 @@ try {
     assert.equal(typedCalls.length, 1, "external hashchange must notify listen-typed! once");
     assert.equal(legacyCalls.length, 1, "external hashchange must notify listen! once");
     assert.ok(core._$n__$e_(typedCalls[0], typed("/external")));
+
+    // 6. replace-url! / replace-url-typed! in hash mode also suppress self-navigation callbacks
+    render.replace_url_$x_(legacy("/rep-a"), rules, hash);
+    render.replace_url_typed_$x_(typed("/rep-b"), rules, hash);
+    drainTasks();
+    assert.equal(location.hash, "#/rep-b");
+    assert.equal(typedCalls.length, 1, "replace-url!/replace-url-typed! must not trigger listen-typed!");
+    assert.equal(legacyCalls.length, 1, "replace-url!/replace-url-typed! must not trigger listen!");
+
+    // 7. listen-typed-disposable! in hash mode stops firing after dispose()
+    const hashDispCalls = [];
+    const disposeHash = listener.listen_typed_disposable_$x_(
+      rules,
+      (route) => { hashDispCalls.push(route); },
+      hash
+    );
+    location.hash = "#/before-dispose";
+    drainTasks();
+    assert.equal(hashDispCalls.length, 1);
+    disposeHash();
+    location.hash = "#/after-dispose";
+    drainTasks();
+    assert.equal(hashDispCalls.length, 1, "disposed hash listener must not fire");
   } finally {
     globalThis.setTimeout = realSetTimeout;
   }
