@@ -1073,27 +1073,29 @@
             if (calcit.js/exists? js/window)
               match router-mode
                 :hash $ let
-                    handler $ fn (_event)
-                      fn-type $ Fn JsObject (-> Unit) (:features :io :js-ffi :state)
-                      let
-                          path-info $ parse-route
-                            strip-sharp $ js-ffi.contract/expect-string |location.hash js/location.hash
-                            , rules
-                        if (not @*ignored?)
-                          do
-                            js/setTimeout
-                              fn () $ notify! path-info
-                              , 0
+                    handler $ the
+                      Fn JsObject (-> Unit) (:features :io :js-ffi :state)
+                      fn (_event)
+                        let
+                            path-info $ parse-route
+                              strip-sharp $ js-ffi.contract/expect-string |location.hash js/location.hash
+                              , rules
+                          if (not @*ignored?)
+                            do
+                              js/setTimeout
+                                fn () $ notify! path-info
+                                , 0
+                              , &unit
                             , &unit
-                          , &unit
                   js/window.addEventListener |hashchange handler
                   fn () (js/window.removeEventListener |hashchange handler) &unit
                 :history $ let
-                    handler $ fn (_event)
-                      fn-type $ Fn JsObject (-> Unit) (:features :io :js-ffi :state)
-                      let
-                          current-address $ str js/location.pathname js/location.search
-                        notify! $ parse-route current-address rules
+                    handler $ the
+                      Fn JsObject (-> Unit) (:features :io :js-ffi :state)
+                      fn (_event)
+                        let
+                            current-address $ str js/location.pathname js/location.search
+                          notify! $ parse-route current-address rules
                   js/window.addEventListener |popstate handler
                   fn () (js/window.removeEventListener |popstate handler) &unit
                 _ $ do (js/console.warn "|unknown mode:" router-mode)
@@ -1662,11 +1664,10 @@
           :code $ quote $ defn read-item (values index decode)
             match values
               (:404 rem)
-                cond
-                    &= index 0
-                    decode :404
-                  (&= index 1) (decode rem)
-                  true $ raise $ str-spaced |Missing |item |at |index index |in: values
+                match index
+                  0 $ decode :404
+                  1 $ decode rem
+                  _ $ raise $ str-spaced |Missing |item |at |index index |in: values
               _ $ let
                   r-tag $ match values
                     (:0 t) t
